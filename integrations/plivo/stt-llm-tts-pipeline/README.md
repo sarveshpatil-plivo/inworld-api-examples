@@ -84,9 +84,9 @@ On startup the server **auto-configures Plivo** — it creates (or updates) a Pl
 
 - An inbound call hits `/answer`, and the server responds with Plivo XML instructing Plivo to open a bidirectional audio stream.
 - Plivo opens a WebSocket to `/ws` and begins forwarding call audio.
-- The server decodes the caller's μ-law audio to PCM and streams it to Inworld STT; final transcripts drive each turn.
-- Each transcript is sent to the Inworld Router/LLM with the full conversation history; the reply streams back and is synthesized sentence by sentence with Inworld TTS, converted to μ-law, and played to the caller.
-- On detected user speech, the server cancels the in-flight LLM/TTS work and clears Plivo's audio buffer so barge-in feels natural.
+- The server decodes the caller's μ-law audio to PCM and streams it to Inworld STT over a WebSocket; final transcripts drive each turn.
+- Each transcript is sent to the Inworld Router/LLM with the full conversation history. The reply streams back and is synthesized sentence by sentence with Inworld TTS over a WebSocket, which returns μ-law 8 kHz audio that plays to the caller with no conversion.
+- On detected user speech, the server cancels the in-flight LLM work, abandons the current TTS turn, and clears Plivo's audio buffer so barge-in feels natural.
 
 ```xml
 <Response>

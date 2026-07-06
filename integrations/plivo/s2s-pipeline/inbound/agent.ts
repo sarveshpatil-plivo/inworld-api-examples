@@ -3,19 +3,20 @@ import WebSocket from "ws";
 import { config } from "./config.js";
 import { InworldRealtime } from "./inworld.js";
 
-const PLIVO_CHUNK_SIZE = 160; // 20 ms of μ-law @ 8 kHz
+const PLIVO_CHUNK_SIZE = 160;
 
-/** Sample tool the model can call to hang up — every example ships one so devs can extend it. */
-const END_CALL_TOOL = {
-  type: "function",
-  name: "end_call",
-  description: "End the phone call after saying a brief goodbye, when the caller is done.",
-  parameters: {
-    type: "object",
-    properties: { reason: { type: "string", description: "Why the call is ending." } },
-    required: ["reason"],
+const TOOLS = [
+  {
+    type: "function",
+    name: "end_call",
+    description: "End the phone call after saying a brief goodbye, when the caller is done.",
+    parameters: {
+      type: "object",
+      properties: { reason: { type: "string", description: "Why the call is ending." } },
+      required: ["reason"],
+    },
   },
-};
+];
 
 export interface AgentOptions {
   plivoWs: WebSocket;
@@ -32,10 +33,10 @@ export function runAgent(opts: AgentOptions): Promise<void> {
 
   let outBuffer = Buffer.alloc(0);
   let responseGenerating = false;
+  let cancelling = false;
   let running = true;
   let txTimer: ReturnType<typeof setInterval> | null = null;
 
-  // end_call: hang up once the farewell has actually played
   let pendingHangup = false;
   let farewellStarted = false;
   let hangupSilenceTicks = 0;
@@ -44,7 +45,7 @@ export function runAgent(opts: AgentOptions): Promise<void> {
 
   let instructions = opts.systemPrompt || config.systemPrompt;
   if (opts.fromNumber) instructions += `\n\n## Call Context\n- Caller: ${opts.fromNumber}\n- Call ID: ${callId}`;
-  const inworld = new InworldRealtime(`voice-${callId}`, instructions, [END_CALL_TOOL]);
+  const inworld = new InworldRealtime(`voice-${callId}`, instructions, TOOLS);
 
   const isSpeaking = () => responseGenerating || outBuffer.length > 0;
 
@@ -59,21 +60,20 @@ export function runAgent(opts: AgentOptions): Promise<void> {
   function bargeIn(): void {
     log("barge-in", "user interrupted");
     responseGenerating = false;
-    // Caller re-engaged — cancel any armed end_call hangup so we don't drop them.
     if (pendingHangup && !hungUp) { pendingHangup = false; farewellStarted = false; hangupSilenceTicks = 0; hangupArmedAt = 0; }
     outBuffer = Buffer.alloc(0);
-    if (plivoWs.readyState === WebSocket.OPEN) plivoWs.send(JSON.stringify({ event: "clearAudio", stream_id: streamId }));
+    cancelling = true;
+    if (plivoWs.readyState === WebSocket.OPEN) plivoWs.send(JSON.stringify({ event: "clearAudio", streamId }));
     inworld.cancelResponse();
   }
 
-  /** Hang up once. Falls back to closing the media stream if hangup is missing/fails. */
   function doHangup(): void {
     if (hungUp) return;
     hungUp = true;
-    if (!hangup) { try { plivoWs.close(); } catch { /* noop */ } return; }
+    if (!hangup) { try { plivoWs.close(); } catch { } return; }
     Promise.resolve(hangup()).catch((err) => {
       console.error(`[${callId}] [end_call] hangup failed: ${(err as Error).message}`);
-      try { plivoWs.close(); } catch { /* noop */ }
+      try { plivoWs.close(); } catch { }
     });
   }
 
@@ -84,7 +84,7 @@ export function runAgent(opts: AgentOptions): Promise<void> {
     if (txTimer) { clearInterval(txTimer); txTimer = null; }
     log("session", "ended");
     inworld.close();
-    try { if (plivoWs.readyState === WebSocket.OPEN) plivoWs.close(); } catch { /* noop */ }
+    try { if (plivoWs.readyState === WebSocket.OPEN) plivoWs.close(); } catch { }
     resolveRun?.();
     resolveRun = null;
   }
@@ -92,28 +92,28 @@ export function runAgent(opts: AgentOptions): Promise<void> {
   function onPlivoMessage(data: Buffer): void {
     let msg: { event?: string; media?: { payload?: string } };
     try { msg = JSON.parse(data.toString()); } catch { return; }
-    if (msg.event === "media" && msg.media?.payload) inworld.appendAudio(msg.media.payload); // μ-law passthrough
+    if (msg.event === "media" && msg.media?.payload) inworld.appendAudio(msg.media.payload);
     else if (msg.event === "stop") finish();
   }
 
-  // Inworld events
   inworld.on("ready", () => inworld.greet());
   inworld.on("audio", (audioB64) => {
+    if (cancelling) return;
     responseGenerating = true;
-    if (pendingHangup) farewellStarted = true; // the goodbye is now playing
+    if (pendingHangup) farewellStarted = true;
     if (audioB64) outBuffer = Buffer.concat([outBuffer, Buffer.from(audioB64, "base64")]);
   });
-  inworld.on("responseDone", () => { responseGenerating = false; });
+  inworld.on("responseDone", () => { responseGenerating = false; cancelling = false; });
   inworld.on("userTranscript", (text) => log("user", text));
   inworld.on("speechStarted", () => { if (isSpeaking()) bargeIn(); });
   inworld.on("toolCall", (toolCallId, name, argsJson) => {
     if (name !== "end_call") return;
     let reason = "";
-    try { reason = String(JSON.parse(argsJson || "{}").reason || ""); } catch { /* keep "" */ }
-    inworld.sendToolResult(toolCallId, { ok: true });        // let the model voice a closing line
+    try { reason = String(JSON.parse(argsJson || "{}").reason || ""); } catch { }
+    inworld.sendToolResult(toolCallId, { ok: true });
     pendingHangup = true;
     hangupArmedAt = Date.now();
-    if (isSpeaking()) farewellStarted = true;                // goodbye said in the same turn as the tool call
+    if (isSpeaking()) farewellStarted = true;
     log("end_call", reason || "requested");
   });
   inworld.on("closed", () => finish());
@@ -124,8 +124,6 @@ export function runAgent(opts: AgentOptions): Promise<void> {
     plivoWs.on("close", finish);
     plivoWs.on("error", finish);
 
-    // Paced sender — one 20 ms frame/tick — so a barge-in can drop un-played
-    // audio; also drives the end_call hangup once the farewell has played.
     txTimer = setInterval(() => {
       if (outBuffer.length >= PLIVO_CHUNK_SIZE) {
         sendChunk(outBuffer.subarray(0, PLIVO_CHUNK_SIZE));
@@ -136,7 +134,7 @@ export function runAgent(opts: AgentOptions): Promise<void> {
       }
 
       if (pendingHangup && !hungUp) {
-        if (Date.now() - hangupArmedAt > 12000) doHangup();                  // stall backstop
+        if (Date.now() - hangupArmedAt > 12000) doHangup();
         else if (farewellStarted && !isSpeaking()) { if (++hangupSilenceTicks >= 30) doHangup(); }
         else hangupSilenceTicks = 0;
       }

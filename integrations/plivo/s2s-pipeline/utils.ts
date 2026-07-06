@@ -22,9 +22,7 @@ export function normalizePhoneNumber(
   const hadPlus = phone.trim().startsWith("+");
   const digits = phone.replace(/\D/g, "");
   if (!digits) return "";
-  // If it already carries a country code (had a '+'), trust it as-is.
   if (hadPlus) return digits;
-  // US/CA 10-digit local number → prepend default country code.
   if (digits.length === 10) return `${defaultCountryCode}${digits}`;
   return digits;
 }

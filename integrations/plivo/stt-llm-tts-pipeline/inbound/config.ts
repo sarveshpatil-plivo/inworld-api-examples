@@ -13,20 +13,16 @@ function required(name: string): string {
 const optional = (name: string, fallback: string): string => process.env[name] || fallback;
 
 export const config = {
-  // Required (the Inworld key needs STT + Router + TTS scopes)
   inworldApiKey: required("INWORLD_API_KEY"),
   publicUrl: required("PUBLIC_URL").replace(/\/$/, ""),
   plivoAuthId: required("PLIVO_AUTH_ID"),
   plivoAuthToken: required("PLIVO_AUTH_TOKEN"),
   plivoPhoneNumber: required("PLIVO_PHONE_NUMBER"),
 
-  // Cascaded pipeline defaults (change here if you need different models/rate)
-  llmModel: "google-ai-studio/gemini-2.5-flash",
+  llmModel: "openai/gpt-4.1",
   sttModel: "inworld/inworld-stt-1",
   ttsModel: "inworld-tts-2",
-  ttsSampleRate: 8000,
 
-  // Optional — override via env
   port: parseInt(optional("SERVER_PORT", "3000"), 10),
   voice: optional("VOICE", "Sarah"),
   systemPrompt:

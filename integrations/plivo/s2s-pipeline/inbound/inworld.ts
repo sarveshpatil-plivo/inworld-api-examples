@@ -10,7 +10,7 @@ interface RealtimeEvents {
   audio: (audioB64: string) => void;
   responseDone: () => void;
   userTranscript: (text: string) => void;
-  speechStarted: () => void;                           // caller began speaking (barge-in cue)
+  speechStarted: () => void;
   toolCall: (callId: string, name: string, args: string) => void;
   closed: () => void;
 }
@@ -30,7 +30,6 @@ export class InworldRealtime extends EventEmitter {
   ) { super(); }
 
   connect(): void {
-    // `key` is a per-session correlation id, not the API key (that's the header).
     const ws = new WebSocket(`${REALTIME_URL}?key=${this.sessionId}&protocol=realtime`, {
       headers: { Authorization: `Basic ${config.inworldApiKey}` },
     });
@@ -48,7 +47,6 @@ export class InworldRealtime extends EventEmitter {
 
   appendAudio(audioB64: string): void { this.send({ type: "input_audio_buffer.append", audio: audioB64 }); }
 
-  /** Seed a first user turn so the agent greets the caller. */
   greet(): void {
     this.send({
       type: "conversation.item.create",
@@ -59,13 +57,12 @@ export class InworldRealtime extends EventEmitter {
 
   cancelResponse(): void { this.send({ type: "response.cancel" }); }
 
-  /** Return a tool result, then ask the model to continue (e.g. voice a goodbye). */
   sendToolResult(callId: string, output: object): void {
     this.send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: JSON.stringify(output) } });
     this.send({ type: "response.create" });
   }
 
-  close(): void { try { this.ws?.close(); } catch { /* noop */ } }
+  close(): void { try { this.ws?.close(); } catch { } }
 
   private onMessage(data: Buffer): void {
     let m: Record<string, unknown>;
@@ -73,7 +70,6 @@ export class InworldRealtime extends EventEmitter {
     switch (m.type) {
       case "session.created": this.send(this.sessionUpdate()); break;
       case "session.updated": this.emit("ready"); break;
-      // Inworld has shipped both long and short audio-delta event names.
       case "response.audio.delta":
       case "response.output_audio.delta": this.emit("audio", m.delta as string); break;
       case "response.done": this.emit("responseDone"); break;
@@ -83,7 +79,6 @@ export class InworldRealtime extends EventEmitter {
       case "conversation.item.input_audio_transcription.completed":
         if (m.transcript) this.emit("userTranscript", m.transcript as string); break;
       case "error":
-        // A session-level error means no progress is possible — tear down.
         console.error(`[inworld] error frame: ${JSON.stringify(m.error)}`); this.emit("closed"); break;
     }
   }

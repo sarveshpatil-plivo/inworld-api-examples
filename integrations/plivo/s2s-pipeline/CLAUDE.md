@@ -2,23 +2,23 @@
 
 Inbound phone voice agent. One WebSocket to the **Inworld Realtime API** handles STT + LLM +
 TTS (speech-to-speech). Audio is G.711 μ-law @ 8kHz on both the Plivo and Inworld legs, so it
-passes through with no transcoding. Layout: `inbound/{agent.ts, index.ts, system_prompt.md}`
+passes through with no transcoding. Layout: `inbound/{agent.ts, server.ts, inworld.ts, config.ts, system_prompt.md}`
 + a shared `utils.ts`.
 
 ## Commands
 
 ```bash
 npm install
-npm run dev        # tsx watch inbound/index.ts (SERVER_PORT, default 3000)
+npm run dev        # tsx watch inbound/server.ts (SERVER_PORT, default 3000)
 npm run build      # tsc -> dist/
-npm start          # node dist/inbound/index.js
+npm start          # node dist/inbound/server.js
 ```
 
 Local testing needs a public tunnel: `ngrok http 3000` → put the HTTPS URL in `PUBLIC_URL`.
 
 ## Responsibilities (do not mix these)
 
-- **`inbound/index.ts`** — telephony + Plivo setup ONLY: startup provisioning
+- **`inbound/server.ts`** — telephony + Plivo setup ONLY: startup provisioning
   (`configurePlivoWebhooks`: find/create the Plivo Application, map the number), and the
   `/answer`, `/ws`, `/hangup`, `/fallback`, `/` routes.
 - **`inbound/agent.ts`** — call state machine: bridges Plivo audio to the Inworld client, paces
@@ -44,7 +44,7 @@ Local testing needs a public tunnel: `ngrok http 3000` → put the HTTPS URL in 
 `idle → connecting → greeting → listening ⇄ speaking` (barge-in returns speaking→listening).
 - `responseGenerating=true` on first `response.output_audio.delta`, `false` on `response.done`;
   `isSpeaking()` stays true until the queued audio (`outBuffer`) finishes draining to Plivo.
-- Three logical streams: plivo_rx (`onPlivoMessage`), inworld_rx (`onInworldMessage`), plivo_tx (`enqueueAudio`/`sendChunkToPlivo`).
+- Three logical streams: plivo_rx (`onPlivoMessage`), inworld_rx (the `InworldRealtime` events), plivo_tx (the paced `sendChunk` pump).
 
 ## Message contracts
 
@@ -57,7 +57,8 @@ drives `end_call`), `input_audio_buffer.speech_started`, `...input_audio_transcr
 
 ## Tools
 
-`end_call` is registered in `session.update`. On `response.function_call_arguments.done` the agent returns a
+Tools are defined in the `TOOLS` array in `agent.ts` and passed into `session.update`. `end_call` is the
+sample tool. On `response.function_call_arguments.done` the agent returns a
 `function_call_output`, lets the model speak a goodbye, then hangs up via the server-provided callback once the
 farewell drains (with an absolute backstop).
 

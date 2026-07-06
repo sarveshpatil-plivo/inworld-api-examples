@@ -105,7 +105,7 @@ wss.on("connection", (ws: WebSocket, req) => {
   try {
     const bodyParam = new URL(req.url, "http://x").searchParams.get("body");
     if (bodyParam) meta = JSON.parse(Buffer.from(bodyParam, "base64").toString());
-  } catch { /* noop */ }
+  } catch { }
 
   ws.once("message", (data: Buffer) => {
     let start: { event?: string; start?: { callId?: string; streamId?: string } };
@@ -116,7 +116,6 @@ wss.on("connection", (ws: WebSocket, req) => {
     const callId = resolvedCallId || "unknown";
     const streamId = start.start?.streamId || "";
 
-    // hangup wired only when a real CallUUID is known (so end_call can drop the live PSTN leg).
     runAgent({
       plivoWs: ws,
       callId,
@@ -127,7 +126,7 @@ wss.on("connection", (ws: WebSocket, req) => {
         : undefined,
     }).catch((err) => {
       console.error(`[ws] agent error:`, err);
-      try { ws.close(); } catch { /* noop */ }
+      try { ws.close(); } catch { }
     });
   });
 });
