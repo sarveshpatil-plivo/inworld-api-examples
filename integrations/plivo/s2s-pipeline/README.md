@@ -95,3 +95,14 @@ On startup the server **auto-configures Plivo** — it creates (or updates) a Pl
   </Stream>
 </Response>
 ```
+
+## Example implementation
+
+- [Plivo + Inworld Realtime integration example](https://github.com/sarveshpatil-plivo/inworld-api-examples/tree/plivo-inworld/integrations/plivo/s2s-pipeline) — a complete Node.js reference implementation that bridges Plivo audio streaming to the Inworld Realtime API (STT, LLM, and TTS over a single connection).
+
+## Further Reading
+
+- [Plivo Audio Streaming — the `<Stream>` element](https://www.plivo.com/docs/voice-agents/audio-streaming/xml/stream) — how to start a bidirectional audio stream from a call, and the attributes used above (`bidirectional`, `keepCallAlive`, `contentType`).
+- [Plivo Audio Streaming — protocol & events reference](https://www.plivo.com/docs/voice-agents/audio-streaming/concepts/audio-streaming-reference) — the WebSocket messages exchanged with your server (`start`, `media`, `dtmf`, `playAudio`, `clearAudio`, `checkpoint`).
+- [Inworld Realtime API](https://docs.inworld.ai/realtime/overview) — the speech-to-speech API this example bridges to.
+- [Inworld documentation](https://docs.inworld.ai) — models, voices, and API reference.

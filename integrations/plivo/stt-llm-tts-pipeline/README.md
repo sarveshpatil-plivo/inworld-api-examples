@@ -95,3 +95,14 @@ On startup the server **auto-configures Plivo** — it creates (or updates) a Pl
   </Stream>
 </Response>
 ```
+
+## Example implementation
+
+- [Plivo + Inworld cascaded (STT + LLM + TTS) integration example](https://github.com/sarveshpatil-plivo/inworld-api-examples/tree/plivo-inworld/integrations/plivo/stt-llm-tts-pipeline) — a complete Node.js reference implementation that bridges Plivo audio streaming to Inworld STT, the Router/LLM, and TTS.
+
+## Further Reading
+
+- [Plivo Audio Streaming — the `<Stream>` element](https://www.plivo.com/docs/voice-agents/audio-streaming/xml/stream) — how to start a bidirectional audio stream from a call, and the attributes used above (`bidirectional`, `keepCallAlive`, `contentType`).
+- [Plivo Audio Streaming — protocol & events reference](https://www.plivo.com/docs/voice-agents/audio-streaming/concepts/audio-streaming-reference) — the WebSocket messages exchanged with your server (`start`, `media`, `dtmf`, `playAudio`, `clearAudio`, `checkpoint`).
+- [Inworld STT, Router (LLM), and TTS](https://docs.inworld.ai) — the three Inworld services this cascaded pipeline wires together.
+- [Realtime (single-socket) example](../s2s-pipeline/) — the all-in-one speech-to-speech alternative to this cascaded setup.
